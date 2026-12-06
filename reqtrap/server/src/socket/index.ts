@@ -131,10 +131,12 @@ export function setupSocket(io: Server) {
     })
 
     socket.on('session:state:set', async(data: {sessionId: string, key: string; value: string; expectedVersion: number})=>{
+      const userId = activeSessions.get(socket.id)?.get(data.sessionId);
+      if (!userId) return;
       const result = await setVersionedValue(data.sessionId, data.key,{
         value: data.value,
         expectedVersion: data.expectedVersion,
-        socketId: socket.id
+        updatedBy: userId
       });
       if(result.ok){
         broadcastDelta(io, data.sessionId, {
@@ -154,10 +156,12 @@ export function setupSocket(io: Server) {
     socket.on("session:state:bulk-set",
       async(data: { sessionId: string,
        updates: Array<{key: string; value: string; expectedVersion: number}>})=>{
+         const userId = activeSessions.get(socket.id)?.get(data.sessionId);
+         if (!userId) return;
         const results = await bulkSetVersionedValues(data.sessionId, data.updates.map(u =>({
           ...u
         })),
-       socket.id,);
+        userId,);
 
        for(const r of results){
         if(r.ok){

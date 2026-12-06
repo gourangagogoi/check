@@ -22,7 +22,7 @@ export async function getVersionedValue(
 export async function setVersionedValue(
     sessionId: string,
     key: string,
-    incoming: {value: string, expectedVersion: number, socketId: string}
+    incoming: {value: string, expectedVersion: number, updatedBy: string}
 ): Promise<{ ok: true; current: VersionedValue } | { ok: false; current: VersionedValue }> {
     const k = stateKey(sessionId, key);
     const updatedAt = new Date().toISOString();
@@ -39,7 +39,7 @@ export async function setVersionedValue(
         incoming.expectedVersion,
         incoming.value,
         updatedAt,
-        incoming.socketId,
+         incoming.updatedBy,
     ) as [number, number, string, string, string];
 
     const [written, version, value, storedAt, updatedBy] = result;
@@ -57,7 +57,7 @@ export async function setVersionedValue(
 export async function bulkSetVersionedValues(
     sessionId: string,
     updates: Array<{key: string; value: string; expectedVersion: number;}>,
-    socketId: string,
+    updatedBy: string,
 ): Promise<Array<{key: string; ok: boolean, current: VersionedValue}>>
 {
     const results = [];
@@ -65,7 +65,7 @@ export async function bulkSetVersionedValues(
         const r = await setVersionedValue(sessionId, u.key, {
             value: u.value,
             expectedVersion: u.expectedVersion,
-            socketId: socketId,
+            updatedBy,
         });
         results.push({
             key: u.key,
