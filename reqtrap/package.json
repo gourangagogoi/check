@@ -1,0 +1,10 @@
+{
+  "name": "reqtrap",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix server run db:generate",
+    "dev": "npm --prefix server run dev",
+    "db:generate": "npm --prefix server run db:generate",
+    "db:migrate": "npm --prefix server run db:migrate"
+  }
+}
