@@ -130,13 +130,13 @@ export function setupSocket(io: Server) {
       
     })
 
-    socket.on('session:state:set', async(data: {sessionId: string, key: string; value: string; expectedVersion: number})=>{
-      const userId = activeSessions.get(socket.id)?.get(data.sessionId);
-      if (!userId) return;
+    socket.on('session:state:set', async(data: {sessionId: string, key: string; value: string; expectedVersion: number; updatedBy?: string})=>{
+      const joinedUserId = activeSessions.get(socket.id)?.get(data.sessionId);
+      if (!joinedUserId) return;
       const result = await setVersionedValue(data.sessionId, data.key,{
         value: data.value,
         expectedVersion: data.expectedVersion,
-        updatedBy: userId
+        updatedBy: data.updatedBy ?? socket.id
       });
       if(result.ok){
         broadcastDelta(io, data.sessionId, {

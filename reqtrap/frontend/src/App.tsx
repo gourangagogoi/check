@@ -59,6 +59,16 @@ type SessionDelta =
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://reqtrap-production.up.railway.app").replace(/\/$/, "");
 
+function pageFromPath(pathname: string): Page {
+  if (pathname === "/requests") return "requests";
+  if (pathname === "/jobs") return "jobs";
+  return "home";
+}
+
+function pathFromPage(page: Page): string {
+  return page === "requests" ? "/requests" : page === "jobs" ? "/jobs" : "/";
+}
+
 function asHeaders(value: unknown): HeaderMap {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return value as HeaderMap;
@@ -128,7 +138,7 @@ function statusLabel(status: string): string {
 }
 
 function App() {
-  const [page, setPage] = useState<Page>("home");
+  const [page, setPage] = useState<Page>(() => pageFromPath(window.location.pathname));
   const [tokenInput, setTokenInput] = useState("");
   const [activeToken, setActiveToken] = useState("");
   const [connection, setConnection] = useState<ConnectionState>("idle");
@@ -154,6 +164,18 @@ function App() {
   const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
   const [jobDetailLoading, setJobDetailLoading] = useState(false);
   const [jobDetailError, setJobDetailError] = useState("");
+
+  const navigateTo = (nextPage: Page) => {
+    const nextPath = pathFromPage(nextPage);
+    if (window.location.pathname !== nextPath) window.history.pushState({}, "", nextPath);
+    setPage(nextPage);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => setPage(pageFromPath(window.location.pathname));
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const selectedRequest = requests.find((request) => request.id === selectedRequestId) ?? null;
   const visibleRequests = useMemo(() => requests.filter((request) => `${request.method} ${request.path} ${request.token}`.toLowerCase().includes(requestSearch.toLowerCase())), [requests, requestSearch]);
@@ -233,7 +255,7 @@ function App() {
     if (socket.connected) socket.emit("watch:token", token);
   };
 
-  const joinSession = async () => {
+  const joinSession = () => {
     const nextSessionId = sessionId.trim();
     const nextUserId = userId.trim();
     if (!nextSessionId || !nextUserId) return;
@@ -246,21 +268,6 @@ function App() {
     setSessionError("");
     setMembersViewingRequest({});
     socket.emit("session:join", { sessionId: nextSessionId, userId: nextUserId });
-    try {
-      const response = await fetch(`${API_BASE_URL}/s/sessions/${encodeURIComponent(nextSessionId)}/state`);
-      if (!response.ok) throw new Error(`Backend returned ${response.status}`);
-      const payload = await response.json() as { state?: Record<string, VersionedSessionValue> };
-      if (sessionRef.current?.sessionId !== nextSessionId) return;
-      const saved = payload.state?.selectedRequestId;
-      if (saved) {
-        sessionVersion.current = saved.version;
-        setSession((current) => current?.sessionId === nextSessionId ? { ...current, version: saved.version } : current);
-        setSelectedRequestId(saved.value || null);
-        if (saved.updatedBy && saved.value) setMembersViewingRequest({ [saved.updatedBy]: saved.value });
-      }
-    } catch (error) {
-      setSessionError(error instanceof Error ? error.message : "Could not load shared session state.");
-    }
   };
 
   const leaveSession = () => {
@@ -281,6 +288,7 @@ function App() {
       key: "selectedRequestId",
       value: requestId,
       expectedVersion: sessionVersion.current,
+      updatedBy: current.userId,
     });
   };
 
@@ -347,14 +355,14 @@ function App() {
 
   return <div className="app-shell">
     <header className="topbar">
-      <button className="brand" onClick={() => setPage("home")} aria-label="ReqTrap home">ReqTrap</button>
+      <button className="brand" onClick={() => navigateTo("home")} aria-label="ReqTrap home">ReqTrap</button>
       <nav className="main-nav" aria-label="Main navigation">
-        <button className={page === "home" ? "active" : ""} onClick={() => setPage("home")}>Product</button>
-        <button className={page === "requests" ? "active" : ""} onClick={() => setPage("requests")}>Request inspector</button>
-        <button className={page === "jobs" ? "active" : ""} onClick={() => setPage("jobs")}>BullMQ monitor</button>
+        <button className={page === "home" ? "active" : ""} onClick={() => navigateTo("home")}>Product</button>
+        <button className={page === "requests" ? "active" : ""} onClick={() => navigateTo("requests")}>Request inspector</button>
+        <button className={page === "jobs" ? "active" : ""} onClick={() => navigateTo("jobs")}>BullMQ monitor</button>
       </nav>
-      <button className="button button-dark nav-cta" onClick={() => setPage("requests")}>Get started <ArrowUpRight size={14} /></button>
-      <button className="mobile-menu" aria-label="Open navigation" onClick={() => setPage(page === "home" ? "requests" : page === "requests" ? "jobs" : "home")}><ListFilter size={18} /></button>
+      <button className="button button-dark nav-cta" onClick={() => navigateTo("requests")}>Get started <ArrowUpRight size={14} /></button>
+      <button className="mobile-menu" aria-label="Open navigation" onClick={() => navigateTo(page === "home" ? "requests" : page === "requests" ? "jobs" : "home")}><ListFilter size={18} /></button>
     </header>
 
     {page === "home" && <main className="landing page-wrap">
@@ -363,27 +371,30 @@ function App() {
           <div className="eyebrow"><span className="eyebrow-line" />OBSERVE THE WORK</div>
           <h1>Every request.<br />Every job. In view.</h1>
           <p className="hero-text">ReqTrap gives your team a clear window into HTTP traffic and BullMQ workers — locally, securely, and in real time.</p>
-          <button className="button button-dark hero-cta" onClick={() => setPage("requests")}>Start monitoring <ArrowUpRight size={15} /></button>
+          <button className="button button-dark hero-cta" onClick={() => navigateTo("requests")}>Start monitoring <ArrowUpRight size={15} /></button>
         </div>
         <div className="workspace-preview">
-          <div className="preview-top"><span>Workspace</span><span className="preview-mode-label">{connection === "connected" ? "CONNECTED" : "PREVIEW"}</span></div>
+          <div className="preview-top"><div><span className="live-indicator" /><span>Live workspace</span></div><span className="window-dots"><i /><i /><i /></span></div>
           <div className="preview-content">
-            <div className="preview-caption"><span>CAPTURED REQUESTS</span><span>{requests.length}</span></div>
-            {requests.length ? requests.slice(0, 3).map((request) => <div className="preview-request" key={request.id}><span className={`method ${request.method === "POST" ? "method-post" : "method-get"}`}>{request.method}</span><code>{request.path}</code><span className="preview-result">{formatTime(request.capturedAt)}</span></div>) : <div className="preview-empty-state"><Activity size={18} /><strong>No requests captured yet</strong><span>Connect a token in Request inspector to see its traffic.</span></div>}
+            <div className="preview-caption"><span>RECENT REQUESTS</span></div>
+            <div className="preview-request"><span className="method method-post">POST</span><code>/api/checkout</code><span className="preview-result">201 Created</span></div>
+            <div className="preview-request"><span className="method method-get">GET</span><code>/api/users</code><span className="preview-result">200 OK</span></div>
+            <div className="preview-divider" />
+            <div className="preview-queue"><Layers3 className="queue-glyph" size={14} /><code>emails</code><span className="queue-wait">12 waiting</span><span className="queue-dot" /></div>
           </div>
         </div>
       </section>
       <section className="feature-grid">
-        <article className="feature-card"><div className="feature-icon"><Globe2 size={17} /></div><span className="feature-number">01 / CAPTURE</span><h2>Catch every request</h2><p>Inspect payloads, timing, and headers without leaving your workflow.</p><div className="feature-link" onClick={() => setPage("requests")}>Explore inspector <ArrowUpRight size={14} /></div></article>
-        <article className="feature-card"><div className="feature-icon feature-icon-blue"><Layers3 size={17} /></div><span className="feature-number">02 / OBSERVE</span><h2>See work in motion</h2><p>Know what’s waiting, active, delayed, and failed across your queues.</p><div className="feature-link" onClick={() => setPage("jobs")}>Explore BullMQ <ArrowUpRight size={14} /></div></article>
-        <article className="feature-card"><div className="feature-icon feature-icon-amber"><Activity size={17} /></div><span className="feature-number">03 / ITERATE</span><h2>Move with clarity</h2><p>Turn runtime signals into fixes your team can ship with confidence.</p><div className="feature-link" onClick={() => setPage("requests")}>Open workspace <ArrowUpRight size={14} /></div></article>
+        <article className="feature-card"><div className="feature-icon"><Globe2 size={17} /></div><span className="feature-number">01 / CAPTURE</span><h2>Catch every request</h2><p>Inspect payloads, timing, and headers without leaving your workflow.</p><div className="feature-link" onClick={() => navigateTo("requests")}>Explore inspector <ArrowUpRight size={14} /></div></article>
+        <article className="feature-card"><div className="feature-icon feature-icon-blue"><Layers3 size={17} /></div><span className="feature-number">02 / OBSERVE</span><h2>See work in motion</h2><p>Know what’s waiting, active, delayed, and failed across your queues.</p><div className="feature-link" onClick={() => navigateTo("jobs")}>Explore BullMQ <ArrowUpRight size={14} /></div></article>
+        <article className="feature-card"><div className="feature-icon feature-icon-amber"><Activity size={17} /></div><span className="feature-number">03 / ITERATE</span><h2>Move with clarity</h2><p>Turn runtime signals into fixes your team can ship with confidence.</p><div className="feature-link" onClick={() => navigateTo("requests")}>Open workspace <ArrowUpRight size={14} /></div></article>
       </section>
     </main>}
 
     {page === "requests" && <main className="page-wrap product-page">
       <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" />REQUEST INSPECTOR</div><h1>Request inspector</h1><p>Watch a token to inspect its captured traffic.</p></div><div className={`connection-status request-connection connection-${connection}`}><span className="status-dot" />{connection === "connected" ? "Connected" : connection === "connecting" ? "Connecting" : connection === "error" ? "Connection error" : "Not connected"}</div></div>
       <div className="session-bar"><div className="session-label"><span className="session-icon"><Globe2 size={15} /></span><span><small>CAPTURE URL</small><code>{captureUrl || "Enter a token to create its capture URL"}</code></span></div><form className="watch-token-form" onSubmit={(event) => { event.preventDefault(); watchToken(); }}><input aria-label="Request token" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} placeholder="Request token" /><button className="button button-dark" type="submit" disabled={!tokenInput.trim()}>Watch token</button><button className="button button-light copy-button" type="button" onClick={() => void copyCaptureUrl()} disabled={!captureUrl}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy URL"}</button></form></div>
-      <section className="session-panel panel" aria-label="Shared session"><div className="session-panel-copy"><strong>Shared session</strong><span>Join the same session from another tab to share presence and request selection.</span></div>{session ? <><div className="session-members"><span>{session.members.length} {session.members.length === 1 ? "member" : "members"}</span>{session.members.map((member) => <span className="session-member" key={member}>{member}{member === session.userId ? " (you)" : ""}</span>)}</div><button className="button button-light" onClick={leaveSession}>Leave session</button></> : <form className="session-join-form" onSubmit={(event) => { event.preventDefault(); void joinSession(); }}><input aria-label="Session ID" value={sessionId} onChange={(event) => setSessionId(event.target.value)} placeholder="Session ID" /><input aria-label="Your member ID" value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="Your member ID (unique per tab)" /><button className="button button-dark" type="submit" disabled={!sessionId.trim() || !userId.trim()}>Join session</button></form>}{sessionError && <span className="session-error" role="alert">{sessionError}</span>}</section>
+      <section className="session-panel panel" aria-label="Shared session"><div className="session-panel-copy"><strong>Shared session</strong><span>Share presence and request selection across tabs.</span></div>{session ? <><div className="session-members"><span className="session-member-count">{session.members.length} {session.members.length === 1 ? "member" : "members"}</span>{session.members.map((member) => <span className="session-member" key={member}>{member}{member === session.userId ? " · you" : ""}</span>)}</div><button className="button button-light" onClick={leaveSession}>Leave session</button></> : <form className="session-join-form" onSubmit={(event) => { event.preventDefault(); joinSession(); }}><input aria-label="Session ID" value={sessionId} onChange={(event) => setSessionId(event.target.value)} placeholder="Session ID" /><input aria-label="Your member ID" value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="Member ID (unique per tab)" /><button className="button button-dark" type="submit" disabled={!sessionId.trim() || !userId.trim()}>Join session</button></form>}{sessionError && <span className="session-error" role="alert">{sessionError}</span>}</section>
       {requestError && <div className="api-error" role="alert">{requestError}</div>}
       <div className="request-layout panel">
         <section className="request-list">

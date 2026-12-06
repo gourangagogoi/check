@@ -22,6 +22,3 @@ export function getEventsForJob(jobId: string): JobEvent[] {
   return log.filter((e) => e.jobId === jobId);
 }
 
-export function getAllEvents(): JobEvent[] {
-  return [...log];
-}
